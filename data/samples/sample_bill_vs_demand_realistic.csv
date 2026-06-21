@@ -1,0 +1,11 @@
+job_card_id,demand_description,demand_amount,advisor_name
+RO-001,Oil Change,85.00,John Smith
+RO-002,Oil Change,85.00,Jane Doe
+RO-003,Oil Change,85.00,John Smith
+RO-004,Brake Pad Replacement,250.00,Jane Doe
+RO-005,Engine Tune-up,180.00,John Smith
+RO-006,Oil Change,85.00,Mike Chen
+RO-007,Brake Pad Replacement,250.00,John Smith
+RO-008,Tire Rotation,45.00,Jane Doe
+RO-009,Battery Replacement,150.00,Mike Chen
+RO-010,Coolant Flush,95.00,John Smith
