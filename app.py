@@ -270,6 +270,85 @@ def predict_module(df: pd.DataFrame) -> Tuple[str, float]:
     
     return best_module, confidence
 
+# ============ IMAGE OCR PROCESSING ===========
+
+def analyze_image_content(image_file) -> Dict:
+    """Extract and analyze content from images (photos, job cards, forms)"""
+    results = {
+        'items_detected': [],
+        'text_found': '',
+        'issues': []
+    }
+    
+    try:
+        from PIL import Image
+        import io
+        
+        img = Image.open(image_file)
+        
+        # Basic image info
+        results['image_size'] = f"{img.width}x{img.height}"
+        results['image_format'] = img.format
+        
+        # Try OCR with pytesseract if available
+        try:
+            import pytesseract
+            text = pytesseract.image_to_string(img)
+            results['text_found'] = text[:500] if text else 'No text detected'
+            
+            # Look for common patterns in extracted text
+            if text:
+                # Look for job card numbers
+                jc_matches = re.findall(r'(?:JC|RO|Job Card)[\s\-:#]*(\d+)', text, re.IGNORECASE)
+                if jc_matches:
+                    results['job_cards'] = jc_matches[:5]
+                
+                # Look for amounts
+                amt_matches = re.findall(r'[\$₹]?[\d,]+\.?\d*', text)
+                if amt_matches:
+                    results['amounts'] = amt_matches[:5]
+                
+                # Look for dates
+                date_matches = re.findall(r'\d{2}[-/]\d{2}[-/]\d{4}|\d{4}[-/]\d{2}[-/]\d{2}', text)
+                if date_matches:
+                    results['dates'] = date_matches[:3]
+                
+                # Look for complaint keywords
+                complaint_hits = [k for k in COMPLAINT_KEYWORDS if k in text.lower()]
+                if complaint_hits:
+                    results['complaints_found'] = complaint_hits
+                    
+        except ImportError:
+            results['text_found'] = 'OCR not available - install tesseract for text extraction'
+            
+    except Exception as e:
+        results['error'] = str(e)
+    
+    return results
+
+def image_to_dataframe(image_results: Dict) -> pd.DataFrame:
+    """Convert image analysis results to a structured dataframe"""
+    rows = []
+    
+    # Add extracted items as rows
+    if 'job_cards' in image_results:
+        for jc in image_results['job_cards']:
+            rows.append({'extracted_type': 'job_card', 'value': jc})
+    
+    if 'amounts' in image_results:
+        for amt in image_results['amounts']:
+            rows.append({'extracted_type': 'amount', 'value': amt})
+    
+    if 'dates' in image_results:
+        for d in image_results['dates']:
+            rows.append({'extracted_type': 'date', 'value': d})
+    
+    if 'complaints_found' in image_results:
+        for c in image_results['complaints_found']:
+            rows.append({'extracted_type': 'complaint', 'value': c})
+    
+    return pd.DataFrame(rows) if rows else pd.DataFrame({'note': ['No structured data extracted from image']})
+
 # ============ FILE READER ===========
 
 def read_any_file(file) -> pd.DataFrame:
@@ -284,6 +363,7 @@ def read_any_file(file) -> pd.DataFrame:
         # Try to extract tables from PDF
         try:
             import pdfplumber
+            file.seek(0)
             tables = []
             with pdfplumber.open(file) as pdf:
                 for page in pdf.pages:
@@ -300,7 +380,10 @@ def read_any_file(file) -> pd.DataFrame:
         except Exception as e:
             return pd.DataFrame({'error': [f'PDF extraction failed: {str(e)}']})
     elif fname.endswith(('.jpg', '.jpeg', '.png', '.webp')):
-        return pd.DataFrame({'note': ['Image uploaded - vision analysis needed']})
+        # Image analysis - extract data if OCR available
+        file.seek(0)
+        img_results = analyze_image_content(file)
+        return image_to_dataframe(img_results)
     else:
         return pd.read_csv(file, encoding_errors='ignore')
 
@@ -538,8 +621,22 @@ def main():
             try:
                 df = read_any_file(file)
                 all_dfs[file.name] = df
-                st.session_state.all_dataframes[file.name] = df
                 st.success(f"✅ Loaded {file.name}: {len(df)} records")
+                
+                # Show image preview if applicable
+                if file.name.lower().endswith(('.jpg', '.jpeg', '.png', '.webp')):
+                    try:
+                        from PIL import Image
+                        file.seek(0)
+                        img = Image.open(file)
+                        st.image(img, caption=f"Uploaded Image - {file.name}", use_container_width=True)
+                        
+                        # Show extracted data
+                        if 'extracted_type' in df.columns:
+                            st.markdown("**Extracted Data from Image:**")
+                            st.dataframe(df, use_container_width=True)
+                    except:
+                        pass
             except Exception as e:
                 st.error(f"Error loading {file.name}: {e}")
         
