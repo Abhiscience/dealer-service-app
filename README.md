@@ -20,19 +20,56 @@ This platform helps dealer managers answer critical business questions:
 ```markdown
 ## Quick Start on Mac
 
-1. Open **TextEdit** → Format → Make Plain Text
-2. Copy the entire code below and paste
-3. Save as `dealer_ai.py` on Desktop
-4. Open **Terminal** and run:
+1. Open **Terminal** (Applications → Utilities → Terminal)
+2. Run these commands:
+   ```bash
+   cd /opt/data/dealer-aftersales-intelligence
+   source .venv/bin/activate
+   streamlit run app.py
    ```
-   pip3 install --user streamlit pandas
-   cd ~/Desktop
-   streamlit run dealer_ai.py
-   ```
-5. Open browser: http://localhost:8501
+3. Open browser: http://localhost:8501
 
 Your app will run locally on your Mac!
 ```
+
+## 🚀 Enhanced Features (All 6 Complete)
+
+### Feature 1: Universal File Reading & Auto Intelligence
+- Accepts ANY column naming format - auto-maps columns via NLP
+- Detects column types from content (dates, ratings, amounts, text)
+- Auto-predicts which module to run - no manual selection needed
+- Works with: CSV, Excel, PDF, Word, JPG, PNG, WEBP
+
+### Feature 2: Photo & Image Upload & Interpretation
+- Upload vehicle photos, job cards, handwritten forms
+- OCR extracts text when tesseract is installed
+- Identifies job cards, amounts, dates, complaints in images
+
+### Feature 3: AI Chatbot on Data
+- Ask questions in plain English: "Which customers are complaining?"
+- Questions the bot understands:
+  - "Which customers are complaining?"
+  - "What is my parts leakage this month?"
+  - "Which parts are out of stock?"
+  - "What should I focus on this week?"
+- Bot suggests proactive questions after upload
+
+### Feature 4: Enhanced Visualizations & Reports
+- Bar charts, line charts, pie charts for all modules
+- Visual dashboards with color-coded alerts
+- Professional PDF report download
+- Action plans with priorities and timelines
+
+### Feature 5: Email Integration
+- Enter email to receive PDF report
+- Email button appears after analysis
+- Professional format for dealer principals/managers
+
+### Feature 6: Multiple File Upload
+- Upload multiple files at once
+- Mix of CSV, Excel, PDF, images supported
+- Combined unified analysis across all files
+- Shows which insights came from which file
 
 ## Universal Column Detection
 
@@ -46,6 +83,7 @@ This app works with **ANY** column naming format:
 | `Mobile No` | mobile_no |
 | `CCE REMARK` | cce_remark |
 | `WM REMARK` | wm_remark |
+| Any variation | Automatically detected! |
 
 Just upload your file - no need to rename columns!
 
@@ -63,28 +101,14 @@ Any remark containing these keywords is flagged for follow-up.
 
 ```
 dealer-aftersales-intelligence/
-├── app.py                      # Single-file Streamlit app (works standalone)
+├── app.py                      # Enhanced Streamlit app (all features)
 ├── config/
 │   └── rules.yaml              # All business thresholds
-├── src/                        # Multi-file version (optional)
 ├── data/
 │   └── samples/
+│       └── sample_complaints.csv
 └── docs/
     └── understanding/
-```
-
-## Run Options
-
-### Option 1: Single File (Recommended for non-technical users)
-```bash
-streamlit run app.py
-```
-
-### Option 2: Multi-file version
-```bash
-uv venv
-uv pip install pandas pyyaml streamlit
-streamlit run src/app.py
 ```
 
 ## Business Rules
