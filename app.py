@@ -554,6 +554,100 @@ def analyze_voc_csi(df: pd.DataFrame) -> Tuple[pd.DataFrame, Dict]:
     complaints = analyze_complaints(df)
     return complaints, {'complaint_count': len(complaints)}
 
+# ============ AI CHATBOT ===========
+
+def answer_question(df: pd.DataFrame, question: str) -> str:
+    """Answer questions about the data using NLP pattern matching"""
+    question_lower = question.lower().strip()
+    
+    # Find relevant columns
+    has_complaints = any('remark' in c.lower() for c in df.columns)
+    has_stock = any(c.lower() in ['stock', 'qty', 'part', 'quantity'] for c in df.columns)
+    has_amounts = any(c.lower() in ['amount', 'demand', 'billed', 'leakage'] for c in df.columns)
+    has_technician = any(c.lower() in ['technician', 'advisor', 'mechanic'] for c in df.columns)
+    has_customer = any(c.lower() in ['customer', 'name', 'client'] for c in df.columns)
+    
+    # Response patterns
+    if any(kw in question_lower for kw in ['complain', 'complaint', 'dissatisfied', 'angry', 'rnr', 'busy', 'cut the call']):
+        if has_complaints:
+            complaints = analyze_complaints(df)
+            if not complaints.empty:
+                names = complaints.get('customer_name', complaints.get('Customer Name', ['Unknown']))[:5]
+                return f"I found {len(complaints)} complaining customers: {', '.join(str(n) for n in names)}"
+            return "No complaints detected in your current data."
+    
+    elif any(kw in question_lower for kw in ['leakage', 'leak', 'revenue', 'bill', 'unbilled']):
+        if has_amounts:
+            try:
+                results, plan = analyze_bill_vs_demand(df, df)
+                if not results.empty:
+                    total = plan.get('total_recoverable_revenue', 0)
+                    return f"Total revenue leakage detected: ${total:,.2f}. {len(results)} jobs have unbilled amounts."
+            except:
+                pass
+        return "No revenue leakage issues found or missing billing data columns."
+    
+    elif any(kw in question_lower for kw in ['stock', 'part', 'inventory', 'out of stock', 'overstock']):
+        if has_stock:
+            results, plan = analyze_parts_stock(df)
+            if not results.empty:
+                return f"Found {plan.get('issues_found', 0)} parts stock issues to review."
+            return "No parts stock issues detected."
+    
+    elif any(kw in question_lower for kw in ['focus', 'priority', 'urgent', 'action', 'should i']):
+        responses = []
+        if has_complaints:
+            complaints = analyze_complaints(df)
+            if not complaints.empty:
+                responses.append(f"⚠️ Address {len(complaints)} customer complaints (RNR, BUSY, CUT THE CALL)")
+        
+        if has_amounts:
+            try:
+                results, plan = analyze_bill_vs_demand(df, df)
+                if not results.empty:
+                    responses.append(f"💰 Recover ${plan.get('total_recoverable_revenue', 0):,.2f} from billing gaps")
+            except:
+                pass
+        
+        if has_stock:
+            results, plan = analyze_parts_stock(df)
+            if not results.empty:
+                responses.append(f"📦 Review {plan.get('issues_found', 0)} parts stock issues")
+        
+        if responses:
+            return "**Your Action Plan:**\n" + "\n".join(responses[:3])
+        return "No urgent actions identified. Your operations look good!"
+    
+    elif any(kw in question_lower for kw in ['total', 'count', 'how many', 'number']):
+        return f"You have {len(df)} total records in your uploaded data."
+    
+    else:
+        # Generic response
+        return "I can help analyze your data! Try asking about: complaints, leakage, stock, priorities, or what to focus on."
+
+def render_chat_interface(df: pd.DataFrame):
+    """Render chat interface with conversation history"""
+    st.markdown("---")
+    st.subheader("💬 AI Chat - Ask About Your Data")
+    
+    # Display chat history
+    for role, msg in st.session_state.chat_history:
+        if role == "user":
+            st.markdown(f"**You:** {msg}")
+        else:
+            st.markdown(f"**AI:** {msg}")
+    
+    # Input
+    col1, col2 = st.columns([4, 1])
+    with col1:
+        user_question = st.text_input("Ask a question:", key="chat_input")
+    with col2:
+        if st.button("Send", key="send_btn") and user_question:
+            st.session_state.chat_history.append(("user", user_question))
+            answer = answer_question(df, user_question)
+            st.session_state.chat_history.append(("assistant", answer))
+            st.rerun()
+
 # ============ STREAMLIT UI ===========
 
 def main():
@@ -719,12 +813,9 @@ def main():
                 except Exception as e:
                     st.error(f"Analysis error: {e}")
     
-    # Chat interface placeholder (will be enhanced in Feature 3)
-    st.markdown("---")
-    st.subheader("💬 Ask About Your Data")
-    user_question = st.text_input("Ask a question about your uploaded data:")
-    if user_question and st.session_state.combined_df is not None:
-        st.info(f"Chat feature coming in next update. Your question: '{user_question}'")
+    # Render chat interface
+    if st.session_state.combined_df is not None:
+        render_chat_interface(st.session_state.combined_df)
     
     st.markdown("---")
     st.caption("Dealer Aftersales Intelligence Copilot v3.0 • NLP Auto-Detect Mode")
