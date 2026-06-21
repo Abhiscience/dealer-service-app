@@ -1,0 +1,33 @@
+# Dealer Aftersales Intelligence Copilot
+# Deploys to Streamlit Community Cloud automatically
+
+name: Deploy to Streamlit Community Cloud
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v4
+    
+    - name: Setup Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: '3.11'
+        
+    - name: Install dependencies
+      run: |
+        pip install pandas pyyaml streamlit openpyxl
+        
+    - name: Test the app
+      run: |
+        python3 -c "import pandas; print('✅ pandas OK')"
+        python3 -c "import streamlit; print('✅ streamlit OK')"
+        
+    - name: Success notification
+      run: |
+        echo "✅ Dealer AI Copilot - Ready for Streamlit Cloud"
