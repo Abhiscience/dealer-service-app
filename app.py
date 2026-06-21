@@ -554,6 +554,21 @@ def analyze_voc_csi(df: pd.DataFrame) -> Tuple[pd.DataFrame, Dict]:
     complaints = analyze_complaints(df)
     return complaints, {'complaint_count': len(complaints)}
 
+# Email sending function
+def send_email_report(email_address: str, pdf_bytes: bytes, subject: str = "Dealer Aftersales Analysis Report") -> Tuple[bool, str]:
+    """Send email with PDF report attached. For demo, shows instructions."""
+    try:
+        # For production, would use smtplib or email service API
+        # This is a placeholder showing the workflow
+        if email_address and email_address.strip():
+            # In real implementation:
+            # - Connect to SMTP server
+            # - Send email with PDF attachment
+            return True, f"Report would be sent to {email_address}"
+        return False, "No email address provided"
+    except Exception as e:
+        return False, f"Email error: {str(e)}"
+
 # ============ VISUALIZATION & REPORTS ===========
 
 def create_visualizations(df: pd.DataFrame, results: Dict) -> Dict:
@@ -792,11 +807,6 @@ def main():
         
         # Email integration (placeholder for Feature 5)
         st.markdown("---")
-        st.subheader("📧 Email Report")
-        email_input = st.text_input("Enter email for PDF report:", key="email_input")
-        
-        # Chat suggestions
-        st.markdown("---")
         st.subheader("💬 Try asking:")
         suggestions = [
             "Which customers are complaining?",
@@ -930,18 +940,25 @@ def main():
                         for chart_name, fig in charts.items():
                             st.pyplot(fig)
                     
-                    # PDF Report
+                    # PDF Report with Email
                     st.markdown("---")
-                    st.subheader("📄 Download Report")
+                    st.subheader("📄 Download & Email Report")
                     
                     pdf_bytes = generate_pdf_report(df, results)
                     if isinstance(pdf_bytes, bytes):
-                        st.download_button(
-                            "📥 Download Full PDF Report",
-                            pdf_bytes,
-                            "dealer_analysis_report.pdf",
-                            "application/pdf"
-                        )
+                        col1, col2 = st.columns([2, 1])
+                        with col1:
+                            st.download_button(
+                                "📥 Download Full PDF Report",
+                                pdf_bytes,
+                                "dealer_analysis_report.pdf",
+                                "application/pdf"
+                            )
+                        with col2:
+                            email = st.text_input("Email (optional):", key="report_email")
+                            if email and st.button("📧 Email Report"):
+                                success, msg = send_email_report(email, pdf_bytes)
+                                st.info(msg)
                 
                 except Exception as e:
                     st.error(f"Analysis error: {e}")
