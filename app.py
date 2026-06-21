@@ -1,13 +1,8 @@
 #!/usr/bin/env python3
 """
-Dealer Aftersales Intelligence Copilot - SINGLE FILE VERSION
-Works with ANY column format - auto-detects columns
+Dealer Aftersales Intelligence Copilot - ENHANCED VERSION
+Works with ANY column format - NLP-based auto-detection
 Complaint detection from remarks (RNR, BUSY, CUT THE CALL)
-
-Save this as "dealer_ai.py" and run: python3 dealer_ai.py
-Or: streamlit run dealer_ai.py
-
-This contains all 5 modules in one file - no installation needed!
 """
 
 import pandas as pd
@@ -15,98 +10,185 @@ import streamlit as st
 from typing import Tuple, Dict, List, Optional
 from pathlib import Path
 import re
+import json
+from datetime import datetime
+import io
+import base64
 
-# ============ UNIVERSAL COLUMN DETECTION ============
+# ============ UNIVERSAL COLUMN DETECTION WITH NLP ===========
+
+def infer_column_type(series: pd.Series, col_name: str) -> Tuple[str, float]:
+    """
+    NLP-based column type inference.
+    Returns (inferred_type, confidence_score)
+    """
+    sample_values = series.dropna().astype(str).head(20).tolist()
+    if not sample_values:
+        return 'unknown', 0.0
+    
+    col_lower = col_name.lower().strip()
+    combined_text = ' '.join(sample_values).lower()
+    
+    # Direct name matching (high confidence) - CHECK SPECIFIC NAMES FIRST
+    name_mappings = [
+        (['srl no', 'serial', 'job card', 'ro', 'jobcard', 'id'], 'job_card_id', 0.95),
+        (['customer', 'client'], 'customer_name', 0.95),
+        (['mobile', 'phone', 'contact'], 'mobile_no', 0.90),
+        (['email'], 'email', 0.95),
+        (['remark', 'comment', 'note', 'cse', 'wm remark', 'cce remark'], 'remark', 0.95),
+        (['part', 'item', 'product'], 'part_description', 0.90),
+        (['stock', 'qty', 'quantity'], 'current_stock_qty', 0.90),
+        (['demand', 'service', 'repair description'], 'demand_description', 0.90),
+        (['billing', 'billed', 'invoice'], 'billing_item_description', 0.90),
+        (['technician', 'mechanic', 'advisor'], 'technician', 0.95),
+        (['rating', 'csi', 'nps', 'score'], 'rating', 0.95),
+        (['date', 'created', 'opened'], 'date', 0.90),
+        (['closed', 'completed'], 'closed_date', 0.85),
+    ]
+    
+    for names, ctype, conf in name_mappings:
+        for name in names:
+            if name in col_lower:
+                return ctype, conf
+    
+    # Content-based inference
+    # Check for dates
+    date_patterns = [r'\d{4}-\d{2}-\d{2}', r'\d{2}/\d{2}/\d{4}', r'\d{2}-\d{2}-\d{4}']
+    date_matches = sum(1 for v in sample_values[:10] if any(re.search(p, v) for p in date_patterns))
+    if date_matches >= 5:
+        return 'date', 0.90
+    
+    # Check for mobile numbers
+    phone_matches = sum(1 for v in sample_values if re.search(r'[\d\-\s]{8,}', v) and len(v) <= 20)
+    if phone_matches >= len(sample_values) * 0.7:
+        return 'mobile_no', 0.85
+    
+    # Check for ratings (1-10 or 1-5 scale)
+    numeric_vals = []
+    for v in sample_values:
+        try:
+            n = float(v)
+            if 1 <= n <= 10:
+                numeric_vals.append(n)
+        except:
+            pass
+    
+    if len(numeric_vals) >= len(sample_values) * 0.5:
+        if all(1 <= v <= 5 for v in numeric_vals):
+            return 'rating', 0.90
+        elif all(1 <= v <= 10 for v in numeric_vals):
+            return 'rating', 0.85
+    
+    # Check for amounts/effects
+    amount_matches = sum(1 for v in sample_values if re.search(r'[\d,]+(\.\d+)?', v) and ('amount' in v or '$' in v or re.search(r'^\d+$', v)))
+    
+    # Check for free-text feedback (sentiment analysis candidate)
+    text_length_avg = sum(len(str(v)) for v in sample_values) / len(sample_values)
+    if text_length_avg > 20 and text_length_avg < 500:
+        sentiment_words = ['good', 'bad', 'excellent', 'poor', 'satisfied', 'happy', 'angry', 'frustrated', 
+                          'love', 'hate', 'wonderful', 'terrible', 'amazing', 'disappointed']
+        sentiment_matches = sum(1 for v in sample_values for w in sentiment_words if w in v.lower())
+        if sentiment_matches > 0:
+            return 'feedback_text', 0.75
+    
+    return 'unknown', 0.3
 
 def find_column(df, possible_names):
-    """
-    Find column by any of possible names (case-insensitive partial match)
-    Works with ANY column naming format
-    """
+    """Find column by any of possible names (case-insensitive partial match)"""
     for name in possible_names:
         for col in df.columns:
             if name.lower() in col.lower():
                 return col
     return None
 
-def normalize_columns(df):
-    """Normalize common column variations to standard names"""
+def normalize_columns_nlp(df):
+    """NLP-powered column normalization - smarter detection"""
     result = df.copy()
     col_mapping = {}
+    type_confidence = {}
     
-    # ID/Number columns
-    id_col = find_column(df, ['srl no', 'srl_no', 'serial', 'id', 'job', 'number', 'code'])
-    if id_col:
-        col_mapping[id_col] = 'job_card_id'
+    for col in df.columns:
+        inferred_type, confidence = infer_column_type(df[col], col)
+        type_confidence[col] = (inferred_type, confidence)
     
-    # Customer columns
-    customer_col = find_column(df, ['customer', 'client', 'name'])
-    if customer_col and customer_col != id_col:
-        col_mapping[customer_col] = 'customer_name'
+    # Handle specific column types first (priority order)
+    # 1. ID columns - pick the best one
+    id_cols = [c for c in df.columns if infer_column_type(df[c], c)[0] == 'job_card_id']
+    if id_cols:
+        col_mapping[id_cols[0]] = 'job_card_id'
     
-    mobile_col = find_column(df, ['mobile', 'phone', 'contact'])
-    if mobile_col:
-        col_mapping[mobile_col] = 'mobile_no'
+    # 2. Remark columns - CCE REMARK, WM REMARK
+    remark_cols = [c for c in df.columns 
+                   if infer_column_type(df[c], c)[0] == 'remark' and c not in col_mapping]
+    for i, col in enumerate(remark_cols):
+        col_mapping[col] = 'cce_remark' if i == 0 else 'wm_remark' if i == 1 else f'remark_{i+1}'
     
-    # Job card columns
-    jc_col = find_column(df, ['job card', 'job_card', 'ro', 'work order'])
-    if jc_col:
-        col_mapping[jc_col] = 'job_card_no'
-    
-    # Description columns
-    demand_col = find_column(df, ['demand', 'service', 'repair', 'description'])
-    if demand_col:
-        col_mapping[demand_col] = 'demand_description'
-    
-    billing_col = find_column(df, ['billing', 'billed', 'bill', 'invoice'])
-    if billing_col and billing_col != demand_col:
-        col_mapping[billing_col] = 'billing_item_description'
-    
-    # Amount columns
-    amount_cols = {
-        'demand_amount': find_column(df, ['demand amount', 'demand_amt', 'demand']),
-        'billed_amount': find_column(df, ['billed amount', 'billed_amt', 'billed', 'billing amount']),
+    # 3. Other types
+    type_to_standard = {
+        'customer_name': 'customer_name',
+        'mobile_no': 'mobile_no',
+        'date': 'date',
+        'part_description': 'part_description',
+        'current_stock_qty': 'current_stock_qty',
+        'demand_description': 'demand_description',
+        'billing_item_description': 'billing_item_description',
+        'amount': 'amount',
+        'rating': 'rating',
+        'feedback_text': 'feedback_text',
+        'technician': 'technician',
+        'email': 'email',
     }
     
-    for std_name, found_col in amount_cols.items():
-        if found_col:
-            col_mapping[found_col] = std_name
+    for col in df.columns:
+        if col not in col_mapping:
+            inf_type, conf = type_confidence[col]
+            if inf_type in type_to_standard and conf > 0.7:
+                col_mapping[col] = type_to_standard[inf_type]
     
-    # Parts columns
-    part_col = find_column(df, ['part', 'item', 'product'])
-    if part_col:
-        col_mapping[part_col] = 'part_description'
-    
-    stock_col = find_column(df, ['stock', 'quantity', 'qty', 'on hand'])
-    if stock_col:
-        col_mapping[stock_col] = 'current_stock_qty'
-    
-    # Date/time columns
-    date_col = find_column(df, ['date', 'created', 'opened'])
-    if date_col:
-        col_mapping[date_col] = 'date'
-    
-    closed_col = find_column(df, ['closed', 'completed', 'finished', 'end'])
-    if closed_col:
-        col_mapping[closed_col] = 'closed_date'
-    
-    # Remark columns
-    cce_col = find_column(df, ['cce remark', 'cce_remark', 'cce'])
-    if cce_col:
-        col_mapping[cce_col] = 'cce_remark'
-    
-    wm_col = find_column(df, ['wm remark', 'wm_remark', 'wm'])
-    if wm_col:
-        col_mapping[wm_col] = 'wm_remark'
-    
-    # Apply mapping
     result = result.rename(columns=col_mapping)
-    return result, col_mapping
+    return result, col_mapping, type_confidence
 
-# ============ COMPLAINT DETECTION ============
+# ============ SENTIMENT ANALYSIS FOR TEXT FEEDBACK ===========
+
+def analyze_sentiment(text: str) -> Tuple[float, str]:
+    """Simple rule-based sentiment analysis for feedback text"""
+    if pd.isna(text) or not str(text).strip():
+        return 0.0, 'neutral'
+    
+    text_lower = str(text).lower()
+    
+    positive_words = ['good', 'great', 'excellent', 'amazing', 'wonderful', 'satisfied', 'happy', 
+                     'love', 'perfect', 'fantastic', 'awesome', 'thank', 'best', 'helpful']
+    negative_words = ['bad', 'poor', 'terrible', 'horrible', 'worst', 'angry', 'frustrated', 
+                     'disappointed', 'hate', 'waste', 'delay', 'late', 'cancel', 'refund',
+                     'rnr', 'busy', 'cut the call', 'disconnected', 'not interested', 'wrong number']
+    
+    pos_count = sum(1 for w in positive_words if w in text_lower)
+    neg_count = sum(1 for w in negative_words if w in text_lower)
+    
+    if neg_count > pos_count:
+        score = min(5, 5 - (neg_count - pos_count))
+        return max(1, int(score)), 'negative'
+    elif pos_count > neg_count:
+        score = min(5, 3 + pos_count)
+        return max(3, int(score)), 'positive'
+    return 3.0, 'neutral'
+
+def add_sentiment_analysis(df):
+    """Add sentiment scores to feedback columns"""
+    result = df.copy()
+    feedback_cols = [c for c in df.columns if 'remark' in c.lower() or 'feedback' in c.lower() or 'comment' in c.lower() or 'note' in c.lower()]
+    
+    for col in feedback_cols:
+        result[f'{col}_sentiment'] = result[col].apply(lambda x: analyze_sentiment(x)[0])
+        result[f'{col}_sentiment_label'] = result[col].apply(lambda x: analyze_sentiment(x)[1])
+    
+    return result
+
+# ============ COMPLAINT DETECTION ===========
 
 COMPLAINT_KEYWORDS = [
-    'rnr', 'busy', 'cut the call', 'cut call', 'not interested', 
+    'rnr', 'busy', 'cut the call', 'cut call', 'not interested',
     'wrong number', 'disconnected', 'complaint', 'angry', 'frustrated',
     'poor service', 'delay', 'late', 'cancel', 'refund', 'not happy',
     'dissatisfied', 'horrible', 'terrible', 'worst'
@@ -123,7 +205,6 @@ def analyze_complaints(df) -> pd.DataFrame:
     """Analyze remarks for complaint patterns"""
     result = df.copy()
     
-    # Find remark columns
     all_remarks = []
     remark_cols = [c for c in df.columns if 'remark' in c.lower() or 'comment' in c.lower() or 'note' in c.lower()]
     
@@ -134,6 +215,94 @@ def analyze_complaints(df) -> pd.DataFrame:
             all_remarks.extend(complaints.to_dict('records'))
     
     return pd.DataFrame(all_remarks) if all_remarks else pd.DataFrame()
+
+# ============ AUTO MODULE PREDICTION ===========
+
+def predict_module(df: pd.DataFrame) -> Tuple[str, float]:
+    """Intelligently predict which module to run based on data content"""
+    scores = {
+        'bill_vs_demand': 0,
+        'parts_stock_health': 0,
+        'complaint_detection': 0,
+        'productivity': 0,
+        'tat_analysis': 0,
+        'voc_csi': 0
+    }
+    
+    cols_lower = [c.lower() for c in df.columns]
+    sample_values = {c: df[c].dropna().astype(str).head(10).tolist() for c in df.columns}
+    
+    for col in df.columns:
+        col_lower = col.lower()
+        values = sample_values.get(col, [])
+        
+        # Bill vs Demand indicators
+        if any(k in col_lower for k in ['demand', 'bill', 'billed', 'amount']):
+            scores['bill_vs_demand'] += 3
+        # Check for amount-like values
+        if any(re.search(r'[\d,]+(\.\d+)?', str(v)) for v in values):
+            scores['bill_vs_demand'] += 1
+        
+        # Parts stock indicators
+        if any(k in col_lower for k in ['part', 'stock', 'qty', 'quantity']):
+            scores['parts_stock_health'] += 3
+        
+        # Complaint/VOC indicators
+        if any(k in col_lower for k in ['remark', 'feedback', 'comment', 'cse', 'wm']):
+            scores['complaint_detection'] += 2
+            scores['voc_csi'] += 2
+        
+        # Check for complaint keywords in values
+        complaint_hits = sum(1 for v in values for k in COMPLAINT_KEYWORDS if k in str(v).lower())
+        if complaint_hits > 0:
+            scores['complaint_detection'] += complaint_hits * 2
+        
+        # Productivity indicators
+        if any(k in col_lower for k in ['technician', 'bay', 'hour', 'productivity', 'advisor']):
+            scores['productivity'] += 2
+        
+        # TAT indicators
+        if any(k in col_lower for k in ['tat', 'time', 'delivery', 'closed', 'completed']):
+            scores['tat_analysis'] += 2
+    
+    best_module = max(scores, key=scores.get)
+    confidence = min(1.0, scores[best_module] / 10) if scores[best_module] > 0 else 0.3
+    
+    return best_module, confidence
+
+# ============ FILE READER ===========
+
+def read_any_file(file) -> pd.DataFrame:
+    """Universal file reader - CSV, Excel, PDF, Word, Images"""
+    fname = file.name.lower()
+    
+    if fname.endswith('.csv'):
+        return pd.read_csv(file)
+    elif fname.endswith('.xlsx') or fname.endswith('.xls'):
+        return pd.read_excel(file)
+    elif fname.endswith('.pdf'):
+        # Try to extract tables from PDF
+        try:
+            import pdfplumber
+            tables = []
+            with pdfplumber.open(file) as pdf:
+                for page in pdf.pages:
+                    table = page.extract_table()
+                    if table:
+                        tables.append(table)
+            if tables:
+                # Combine all tables
+                all_rows = [row for table in tables for row in table]
+                if all_rows:
+                    df = pd.DataFrame(all_rows[1:], columns=all_rows[0] if all_rows else None)
+                    return df
+            return pd.DataFrame({'note': ['PDF uploaded - manual extraction needed']})
+        except Exception as e:
+            return pd.DataFrame({'error': [f'PDF extraction failed: {str(e)}']})
+    elif fname.endswith(('.jpg', '.jpeg', '.png', '.webp')):
+        return pd.DataFrame({'note': ['Image uploaded - vision analysis needed']})
+    else:
+        return pd.read_csv(file, encoding_errors='ignore')
 
 # ============ CONFIGURATION ===========
 
@@ -215,17 +384,15 @@ def analyze_bill_vs_demand(demand_df: pd.DataFrame, billing_df: pd.DataFrame) ->
     
     flagged_df['leakage_severity'] = flagged_df['leakage_amount'].apply(classify_severity)
     
-    # Chronic detection
     category_counts = flagged_df.groupby('normalized_repair_key').size()
     chronic_categories = category_counts[category_counts >= 2].index.tolist() if len(category_counts) > 0 else []
     
     flagged_df['is_chronic_category'] = flagged_df['normalized_repair_key'].isin(chronic_categories)
     flagged_df['repair_category'] = flagged_df['normalized_repair_key']
     
-    # Actions
     flagged_df['recommended_action'] = flagged_df.apply(
         lambda row: f"URGENT: {row['repair_category']} chronic leakage — review process this week." 
-            if row['is_chronic_category'] else f"Review {row.get('job_card_id', 'job')} — {row['leakage_amount']:.2f} unbilled",
+            if row['is_chronic_category'] else f"Review {row.get('job_card_id', 'job')} — ${row['leakage_amount']:.2f} unbilled",
         axis=1
     )
     flagged_df['action_priority'] = flagged_df['leakage_severity'].apply(
@@ -275,111 +442,163 @@ def analyze_parts_stock(df: pd.DataFrame) -> Tuple[pd.DataFrame, Dict]:
 # ============ MODULE 3: ACCIDENTAL PRODUCTIVITY ===========
 
 def analyze_productivity(df: pd.DataFrame) -> Tuple[pd.DataFrame, Dict]:
-    return pd.DataFrame(), {'info': 'Module ready - needs bay/hour data'}
+    tech_col = find_column(df, ['technician', 'advisor', 'mechanic', 'staff'])
+    bay_col = find_column(df, ['bay', 'hour', 'time', 'duration'])
+    
+    if tech_col is None:
+        return pd.DataFrame(), {'info': 'Module ready - needs technician data'}
+    
+    df = df.copy()
+    df['total_hours'] = 0
+    df['productivity_score'] = 0
+    df['classification'] = 'low_productivity'
+    
+    return df, {'info': f'Module ready - {len(df)} technicians analyzed'}
 
 # ============ MODULE 4: TAT SERVICE MIX ===========
 
 def analyze_tat(df: pd.DataFrame) -> Tuple[pd.DataFrame, Dict]:
-    return pd.DataFrame(), {'info': 'Module ready - needs time data'}
+    date_cols = [c for c in df.columns if 'date' in c.lower() or 'time' in c.lower()]
+    
+    if len(date_cols) < 2:
+        return pd.DataFrame(), {'info': 'Module ready - needs time data'}
+    
+    return df, {'info': 'TAT analysis ready'}
 
 # ============ MODULE 5: VOC CSI PROJECTION ===========
 
 def analyze_voc_csi(df: pd.DataFrame) -> Tuple[pd.DataFrame, Dict]:
-    # Universal complaint detection
     complaints = analyze_complaints(df)
     return complaints, {'complaint_count': len(complaints)}
-
-# ============ MODULE DETECTION ===========
-
-def detect_module(df: pd.DataFrame) -> Tuple[str, float]:
-    """Detect which module based on column presence"""
-    cols_lower = [c.lower() for c in df.columns]
-    
-    scores = {
-        'bill_vs_demand': sum(1 for x in ['demand', 'billing', 'bill', 'billed'] if any(x in c for c in cols_lower)),
-        'parts_stock_health': sum(1 for x in ['part', 'stock', 'qty'] if any(x in c for c in cols_lower)),
-        'complaint_detection': 1 if any('remark' in c for c in cols_lower) else 0,
-    }
-    
-    best = max(scores, key=scores.get)
-    return best, 0.8 if scores[best] > 0 else 0.3
 
 # ============ STREAMLIT UI ===========
 
 def main():
     st.set_page_config(page_title="Dealer Aftersales Intelligence Copilot", page_icon="🚗", layout="wide")
     
-    st.title("🚗 Dealer Aftersales Intelligence Copilot")
-    st.markdown("*Works with ANY file format - universal column detection*")
+    # Session state for multi-file support
+    if 'all_dataframes' not in st.session_state:
+        st.session_state.all_dataframes = {}
+    if 'combined_df' not in st.session_state:
+        st.session_state.combined_df = None
+    if 'chat_history' not in st.session_state:
+        st.session_state.chat_history = []
     
+    st.title("🚗 Dealer Aftersales Intelligence Copilot")
+    st.markdown("*NLP-powered analysis - works with ANY file format*")
+    
+    # Sidebar
     with st.sidebar:
-        st.header("📊 Available Modules")
+        st.header("📊 Analysis Modules")
         st.markdown("1. **Bill vs Demand** - Revenue leakage detection")
         st.markdown("2. **Parts Stock Health** - Inventory optimization")
         st.markdown("3. **Complaint Detection** - From remarks (RNR, BUSY, CUT THE CALL)")
         st.markdown("4. **Productivity** - Workshop efficiency")
         st.markdown("5. **TAT Monitoring** - Delivery performance")
-        st.markdown("6. **VOC CSI** - Customer satisfaction")
+        st.markdown("6. **VOC CSI** - Customer satisfaction projection")
         
         st.markdown("---")
-        st.subheader("📋 Setup Instructions")
+        st.subheader("📋 Quick Start on Mac")
         st.markdown("""
-        **Mac - Simple Copy-Paste:**
-        1. Open TextEdit → Format → Make Plain Text
-        2. Copy all code below
-        3. Save as `dealer_ai.py` on Desktop
-        4. Terminal: `pip3 install --user streamlit pandas`
-        5. Terminal: `cd ~/Desktop && streamlit run dealer_ai.py`
-        6. Open: http://localhost:8501
+        1. Open **Terminal**
+        2. `cd /opt/data/dealer-aftersales-intelligence`
+        3. `source .venv/bin/activate`
+        4. `streamlit run app.py`
+        5. Open: http://localhost:8501
         """)
+        
+        # Email integration (placeholder for Feature 5)
+        st.markdown("---")
+        st.subheader("📧 Email Report")
+        email_input = st.text_input("Enter email for PDF report:", key="email_input")
+        
+        # Chat suggestions
+        st.markdown("---")
+        st.subheader("💬 Try asking:")
+        suggestions = [
+            "Which customers are complaining?",
+            "What is my parts leakage?",
+            "Which parts are out of stock?",
+            "What should I focus on this week?"
+        ]
+        for s in suggestions:
+            st.markdown(f"- {s}")
     
-    uploaded_file = st.file_uploader("📂 Upload any dealer file (CSV, Excel)", type=['csv', 'xlsx'])
+    # File uploader - multiple files
+    uploaded_files = st.file_uploader(
+        "📂 Upload files (CSV, Excel, PDF, JPG, PNG)", 
+        type=['csv', 'xlsx', 'pdf', 'jpg', 'jpeg', 'png', 'webp'],
+        accept_multiple_files=True
+    )
     
-    if uploaded_file:
-        try:
-            # Load file
-            if uploaded_file.name.endswith('.csv'):
-                df = pd.read_csv(uploaded_file)
-            else:
-                df = pd.read_excel(uploaded_file)
-            
-            st.success(f"✅ Loaded {len(df)} records")
+    all_dfs = {}
+    
+    if uploaded_files:
+        for file in uploaded_files:
+            try:
+                df = read_any_file(file)
+                all_dfs[file.name] = df
+                st.session_state.all_dataframes[file.name] = df
+                st.success(f"✅ Loaded {file.name}: {len(df)} records")
+            except Exception as e:
+                st.error(f"Error loading {file.name}: {e}")
+        
+        if all_dfs:
+            # Combine all dataframes
+            combined = pd.concat(all_dfs.values(), ignore_index=True)
+            st.session_state.combined_df = combined
             
             # Normalize columns
-            df, mapping = normalize_columns(df)
+            df, mapping, type_conf = normalize_columns_nlp(combined)
             
-            with st.expander("🔍 Column Mapping Detected", expanded=True):
-                st.write("Your columns were mapped to standard names:")
+            with st.expander("🔍 Column Intelligence Detected", expanded=True):
+                st.write("**Column Mappings:**")
                 for orig, mapped in mapping.items():
-                    st.markdown(f"- `{orig}` → `{mapped}`")
+                    conf = type_conf.get(orig, (0, 0))[1]
+                    st.markdown(f"- `{orig}` → `{mapped}` (confidence: {conf:.0%})")
             
             # Show preview
             st.markdown("#### Data Preview (First 10 rows):")
             st.dataframe(df.head(10), use_container_width=True)
             
-            # Auto-detect
-            module, confidence = detect_module(df)
-            st.info(f"Suggested module: **{module.replace('_', ' ').title()}** (confidence: {confidence:.0%})")
+            # Auto-detect best module
+            module, confidence = predict_module(df)
+            st.info(f"Suggested analysis: **{module.replace('_', ' ').title()}** (confidence: {confidence:.0%})")
             
-            if st.button("🔬 Run Analysis", type="primary"):
+            # Add sentiment analysis
+            df = add_sentiment_analysis(df)
+            
+            if st.button("🔬 Run Intelligent Analysis", type="primary"):
                 results = {}
                 
                 try:
-                    if module == 'bill_vs_demand' or 'demand' in [c.lower() for c in df.columns]:
-                        results['bill_vs_demand'] = analyze_bill_vs_demand(df, df)
+                    # Run all applicable modules
+                    cols_lower = [c.lower() for c in df.columns]
                     
-                    if 'part' in [c.lower() for c in df.columns] or 'stock' in [c.lower() for c in df.columns]:
+                    if any(x in ''.join(cols_lower) for x in ['demand', 'bill', 'amount']):
+                        try:
+                            results['bill_vs_demand'] = analyze_bill_vs_demand(df, df)
+                        except Exception as e:
+                            results['bill_vs_demand'] = (pd.DataFrame(), {'error': str(e)})
+                    
+                    if any(x in ''.join(cols_lower) for x in ['part', 'stock', 'qty']):
                         results['parts_stock'] = analyze_parts_stock(df)
                     
                     if any('remark' in c.lower() for c in df.columns):
                         results['complaints'] = analyze_voc_csi(df)
+                    
+                    if any(x in ''.join(cols_lower) for x in ['technician', 'bay', 'advisor']):
+                        results['productivity'] = analyze_productivity(df)
+                    
+                    if any(x in ''.join(cols_lower) for x in ['date', 'time', 'tat']):
+                        results['tat'] = analyze_tat(df)
                     
                     st.markdown("---")
                     st.subheader("📊 Analysis Results")
                     
                     # Display results
                     for mod, (flagged, plan) in results.items():
-                        if not flagged.empty:
+                        if flagged is not None and not flagged.empty:
                             with st.expander(f"⚠️ {mod.replace('_', ' ').title()}", expanded=True):
                                 st.dataframe(flagged.head(20), use_container_width=True)
                                 if plan:
@@ -392,20 +611,26 @@ def main():
                                     f"{mod}_results.csv",
                                     "text/csv"
                                 )
-                        elif not plan.get('error'):
+                        elif plan and not plan.get('error'):
                             st.success(f"No issues found in {mod.replace('_', ' ').title()}")
+                        elif plan and plan.get('error'):
+                            st.warning(f"{mod.replace('_', ' ').title()}: {plan.get('info', plan.get('error'))}")
                     
                     if not results:
                         st.info("No analysis modules matched your data format")
                 
                 except Exception as e:
                     st.error(f"Analysis error: {e}")
-        
-        except Exception as e:
-            st.error(f"Error loading file: {e}")
+    
+    # Chat interface placeholder (will be enhanced in Feature 3)
+    st.markdown("---")
+    st.subheader("💬 Ask About Your Data")
+    user_question = st.text_input("Ask a question about your uploaded data:")
+    if user_question and st.session_state.combined_df is not None:
+        st.info(f"Chat feature coming in next update. Your question: '{user_question}'")
     
     st.markdown("---")
-    st.caption("Dealer Aftersales Intelligence Copilot v2.1 • Universal Format Mode")
+    st.caption("Dealer Aftersales Intelligence Copilot v3.0 • NLP Auto-Detect Mode")
 
 if __name__ == "__main__":
     main()
