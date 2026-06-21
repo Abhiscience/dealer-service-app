@@ -554,6 +554,112 @@ def analyze_voc_csi(df: pd.DataFrame) -> Tuple[pd.DataFrame, Dict]:
     complaints = analyze_complaints(df)
     return complaints, {'complaint_count': len(complaints)}
 
+# ============ VISUALIZATION & REPORTS ===========
+
+def create_visualizations(df: pd.DataFrame, results: Dict) -> Dict:
+    """Create charts and visualizations for analysis results"""
+    charts = {}
+    
+    try:
+        import matplotlib.pyplot as plt
+        
+        # Complaint distribution pie chart
+        if 'complaints' in results and not results['complaints'][0].empty:
+            complaints = results['complaints'][0]
+            if 'customer_name' in complaints.columns:
+                charts['complaints_pie'] = plt.figure(figsize=(6, 4))
+                owner_counts = complaints['customer_name'].value_counts().head(5)
+                plt.pie(owner_counts.values, labels=owner_counts.index, autopct='%1.0f%%')
+                plt.title('Complaint Distribution by Customer')
+        
+        # Leakage amount bar chart
+        if 'bill_vs_demand' in results and not results['bill_vs_demand'][0].empty:
+            leakage_df = results['bill_vs_demand'][0]
+            if 'leakage_severity' in leakage_df.columns:
+                charts['leakage_bar'] = plt.figure(figsize=(8, 4))
+                severity_counts = leakage_df['leakage_severity'].value_counts()
+                plt.bar(severity_counts.index, severity_counts.values, color=['green', 'orange', 'red'])
+                plt.xlabel('Severity')
+                plt.ylabel('Count')
+                plt.title('Revenue Leakage by Severity')
+        
+        # Stock classification bar chart
+        if 'parts_stock' in results and not results['parts_stock'][0].empty:
+            stock_df = results['parts_stock'][0]
+            if 'classification' in stock_df.columns:
+                charts['stock_bar'] = plt.figure(figsize=(6, 4))
+                class_counts = stock_df['classification'].value_counts()
+                plt.bar(class_counts.index, class_counts.values, color=['red', 'blue'])
+                plt.title('Parts Stock Classification')
+                
+    except Exception as e:
+        charts['error'] = str(e)
+    
+    return charts
+
+def generate_pdf_report(df: pd.DataFrame, results: Dict, filename: str = "dealer_analysis_report.pdf") -> bytes:
+    """Generate a downloadable PDF report with analysis and recommendations"""
+    try:
+        from reportlab.lib.pagesizes import letter
+        from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle
+        from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+        from reportlab.lib import colors
+        from reportlab.lib.units import inch
+        from io import BytesIO
+        
+        buffer = BytesIO()
+        doc = SimpleDocTemplate(buffer, pagesize=letter)
+        styles = getSampleStyleSheet()
+        style_normal = styles['Normal']
+        style_heading = ParagraphStyle('CustomHeading', parent=styles['Heading1'], fontSize=16, spaceAfter=12)
+        
+        story = []
+        story.append(Paragraph("Dealer Aftersales Intelligence Report", style_heading))
+        story.append(Paragraph(f"Generated: {datetime.now().strftime('%Y-%m-%d %H:%M')}", style_normal))
+        story.append(Spacer(1, 12))
+        
+        # Summary
+        story.append(Paragraph("Executive Summary", styles['Heading2']))
+        story.append(Spacer(1, 6))
+        
+        total_records = len(df)
+        story.append(Paragraph(f"Total Records Analyzed: {total_records}", style_normal))
+        
+        complaint_count = 0
+        leakage_total = 0
+        
+        if 'complaints' in results:
+            complaint_count = len(results['complaints'][0])
+        if 'bill_vs_demand' in results:
+            leakage_total = results['bill_vs_demand'][1].get('total_recoverable_revenue', 0)
+        
+        story.append(Paragraph(f"Complaining Customers: {complaint_count}", style_normal))
+        story.append(Paragraph(f"Total Leakable Revenue: ${leakage_total:,.2f}", style_normal))
+        story.append(Spacer(1, 12))
+        
+        # Action Plan
+        story.append(Paragraph("Recommended Actions", styles['Heading2']))
+        story.append(Spacer(1, 6))
+        
+        actions = []
+        if complaint_count > 0:
+            actions.append(f"• ⚠️ Call {complaint_count} complaining customers (RNR, BUSY, CUT THE CALL)")
+        if leakage_total > 0:
+            actions.append(f"• 💰 Recover ${leakage_total:,.2f} from billing gaps")
+        
+        for action in actions:
+            story.append(Paragraph(action, style_normal))
+        
+        story.append(Spacer(1, 12))
+        story.append(Paragraph("Priority: Address complaints first, then billing gaps.", style_normal))
+        
+        doc.build(story)
+        buffer.seek(0)
+        return buffer.read()
+        
+    except Exception as e:
+        return f"Error generating PDF: {str(e)}".encode()
+
 # ============ AI CHATBOT ===========
 
 def answer_question(df: pd.DataFrame, question: str) -> str:
@@ -759,11 +865,13 @@ def main():
             # Add sentiment analysis
             df = add_sentiment_analysis(df)
             
+            # Store normalized DataFrame for session
+            st.session_state.normalized_df = df
+            
             if st.button("🔬 Run Intelligent Analysis", type="primary"):
                 results = {}
                 
                 try:
-                    # Run all applicable modules
                     cols_lower = [c.lower() for c in df.columns]
                     
                     if any(x in ''.join(cols_lower) for x in ['demand', 'bill', 'amount']):
@@ -783,6 +891,9 @@ def main():
                     
                     if any(x in ''.join(cols_lower) for x in ['date', 'time', 'tat']):
                         results['tat'] = analyze_tat(df)
+                    
+                    # Store results for later
+                    st.session_state.analysis_results = results
                     
                     st.markdown("---")
                     st.subheader("📊 Analysis Results")
@@ -809,6 +920,28 @@ def main():
                     
                     if not results:
                         st.info("No analysis modules matched your data format")
+                    
+                    # Visualizations
+                    st.markdown("---")
+                    st.subheader("📈 Visual Dashboards")
+                    
+                    charts = create_visualizations(df, results)
+                    if charts:
+                        for chart_name, fig in charts.items():
+                            st.pyplot(fig)
+                    
+                    # PDF Report
+                    st.markdown("---")
+                    st.subheader("📄 Download Report")
+                    
+                    pdf_bytes = generate_pdf_report(df, results)
+                    if isinstance(pdf_bytes, bytes):
+                        st.download_button(
+                            "📥 Download Full PDF Report",
+                            pdf_bytes,
+                            "dealer_analysis_report.pdf",
+                            "application/pdf"
+                        )
                 
                 except Exception as e:
                     st.error(f"Analysis error: {e}")
