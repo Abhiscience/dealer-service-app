@@ -1,0 +1,16 @@
+job_card_id,demand_description,demand_amount,billing_item_description,billed_amount,advisor_name
+RO-001,Oil Change,85.00,Oil Change,0.00,John Smith
+RO-002,Brake Pad Replacement,250.00,Brake Pad Replacement,0.00,Jane Doe
+RO-003,Engine Tune-up,180.00,Engine Tune-up,0.00,John Smith
+RO-004,Tire Rotation,45.00,Tire Rotation,0.00,Mike Chen
+RO-005,Air Filter Replacement,65.00,Air Filter,0.00,Jane Doe
+RO-006,Transmission Fluid Change,320.00,Transmission Fluid,200.00,John Smith
+RO-007,Wheel Alignment,120.00,Wheel Alignment,0.00,Mike Chen
+RO-008,Battery Replacement,150.00,Battery Replacement,0.00,John Smith
+RO-009,Coolant Flush,95.00,Coolant Flush,0.00,Jane Doe
+RO-010,Radiator Repair,450.00,Radiator Repair,400.00,Mike Chen
+RO-011,Oil Change,85.00,Oil Change,0.00,John Smith
+RO-012,Brake Pad Replacement,250.00,Brake Pad Replacement,50.00,Jane Doe
+RO-013,Engine Diagnostic,0.00,Engine Diagnostic,0.00,John Smith
+RO-014,Timing Belt Replacement,680.00,Timing Belt,0.00,Mike Chen
+RO-015,Headlight Bulb Replacement,35.00,Headlight Bulb,0.00,Jane Doe
