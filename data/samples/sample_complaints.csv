@@ -1,0 +1,7 @@
+srl no,Job Card No,Customer Name,Mobile No,CCE REMARK,WM REMARK
+1,JC-001,John Smith,555-0101,RNR,RNR - not answering
+2,JC-002,Jane Doe,555-0102,BUSY,Customer busy on another call
+3,JC-003,Bob Wilson,555-0103,CUT THE CALL,Disengaged during conversation
+4,JC-004,Alice Brown,555-0104,Called - no answer,Will retry tomorrow
+5,JC-005,Mike Chen,555-0105,Follow up done,Satisfied customer
+6,JC-006,Sarah Lee,555-0106,BUSY,BUSY - line always busy
