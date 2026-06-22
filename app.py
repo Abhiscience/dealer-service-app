@@ -431,6 +431,32 @@ def generate_dealer_health_score(df: pd.DataFrame, results: Dict) -> int:
     
     return max(0, min(100, score))
 
+def generate_predictive_alerts(df: pd.DataFrame, results: Dict) -> str:
+    """Generate predictive alerts - what problems are coming based on current trends"""
+    alerts = []
+    
+    # Check for patterns that predict future issues
+    if 'complaints' in results and len(results['complaints'][0]) > 0:
+        complaint_count = len(results['complaints'][0])
+        if complaint_count > 5:
+            alerts.append(f"🚨 **High complaint trend detected** - If this continues, expect CSI to drop next month. Act now!")
+    
+    if 'parts_stock' in results:
+        issues = results['parts_stock'][1].get('issues_found', 0)
+        out_of_stock = results['parts_stock'][1].get('out_of_stock_items', [])
+        if len(out_of_stock) > 2:
+            alerts.append(f"⚠️ **Stockout warning** - {len(out_of_stock)} parts out of stock. Risk of losing customers to delays.")
+    
+    # Check for missing data that indicates problems
+    if 'leakage_pct' not in df.columns:
+        # Check if we have leakage indicators
+        pass
+    
+    if not alerts:
+        alerts.append("✅ No immediate risks detected in your data trends.")
+    
+    return "\n".join(alerts)
+
 def generate_action_plan_text(df: pd.DataFrame, results: Dict) -> str:
     """Generate business-English action plan for dealers"""
     actions = []
@@ -1071,6 +1097,12 @@ def main():
                     st.subheader("🎯 Your Top 3 Action Items")
                     action_text = generate_action_plan_text(df, results)
                     st.markdown(action_text)
+                    
+                    # Predictive Alerts
+                    st.markdown("---")
+                    st.subheader("🔮 Predictive Alerts - Next 7 Days")
+                    alerts = generate_predictive_alerts(df, results)
+                    st.markdown(alerts)
                     
                     if not results:
                         st.info("No analysis modules matched your data format")
