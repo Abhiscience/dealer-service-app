@@ -1043,7 +1043,7 @@ def main():
             # Store normalized DataFrame for session
             st.session_state.normalized_df = df
             
-            if st.button("🔬 Run Intelligent Analysis", type="primary"):
+            if True:  # Auto-run analysis on upload
                 results = {}
                 
                 try:
