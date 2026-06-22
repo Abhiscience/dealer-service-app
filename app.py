@@ -523,7 +523,17 @@ def read_any_file(file) -> pd.DataFrame:
     fname = file.name.lower()
     
     if fname.endswith('.csv'):
-        return pd.read_csv(file)
+        # Auto-detect delimiter (comma, tab, semicolon)
+        try:
+            file.seek(0)
+            sample = file.read(1000).decode('utf-8', errors='ignore')
+            file.seek(0)
+            if '\t' in sample and sample.count('\t') > sample.count(','):
+                return pd.read_csv(file, sep='\t')
+            return pd.read_csv(file)
+        except Exception:
+            file.seek(0)
+            return pd.read_csv(file)
     elif fname.endswith('.xlsx') or fname.endswith('.xls'):
         return pd.read_excel(file)
     elif fname.endswith('.pdf'):
