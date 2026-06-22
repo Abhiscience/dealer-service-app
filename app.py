@@ -519,20 +519,20 @@ def generate_action_plan_text(df: pd.DataFrame, results: Dict) -> str:
 # ============ FILE READER ===========
 
 def read_any_file(file) -> pd.DataFrame:
-    """Universal file reader - CSV, Excel, PDF, Word, Images"""
+    """Universal file reader - CSV, Excel, PDF, Word, Images, Tab-delimited"""
     fname = file.name.lower()
     
-    if fname.endswith('.csv'):
-        # Auto-detect delimiter (comma, tab, semicolon)
-        try:
-            file.seek(0)
-            sample = file.read(1000).decode('utf-8', errors='ignore')
-            file.seek(0)
-            if '\t' in sample and sample.count('\t') > sample.count(','):
-                return pd.read_csv(file, sep='\t')
-            return pd.read_csv(file)
-        except Exception:
-            file.seek(0)
+    # Try CSV first - auto-detect delimiter
+    if fname.endswith('.csv') or fname.endswith('.txt'):
+        file.seek(0)
+        sample = file.read(2000).decode('utf-8', errors='ignore')
+        file.seek(0)
+        # Auto-detect delimiter
+        if '\t' in sample and sample.count('\t') > sample.count(','):
+            return pd.read_csv(file, sep='\t')
+        elif ';' in sample and sample.count(';') > sample.count(','):
+            return pd.read_csv(file, sep=';')
+        else:
             return pd.read_csv(file)
     elif fname.endswith('.xlsx') or fname.endswith('.xls'):
         return pd.read_excel(file)
