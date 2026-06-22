@@ -30,20 +30,29 @@ def infer_column_type(series: pd.Series, col_name: str) -> Tuple[str, float]:
     combined_text = ' '.join(sample_values).lower()
     
     # Direct name matching (high confidence) - CHECK SPECIFIC NAMES FIRST
+    # Order matters: check longer/more specific names before shorter ones
     name_mappings = [
-        (['srl no', 'serial', 'job card', 'ro', 'jobcard', 'id'], 'job_card_id', 0.95),
-        (['customer', 'client'], 'customer_name', 0.95),
-        (['mobile', 'phone', 'contact'], 'mobile_no', 0.90),
+        (['srl no', 'serial no', 'job card', 'jobcard', 'ro number'], 'job_card_id', 0.95),
+        (['customer', 'client name', 'customer name'], 'customer_name', 0.95),
+        (['mobile', 'phone', 'contact no', 'mobile no', 'contact number'], 'mobile_no', 0.90),
         (['email'], 'email', 0.95),
-        (['remark', 'comment', 'note', 'cse', 'wm remark', 'cce remark', 'wm_remark', 'cce_remark'], 'remark', 0.95),
-        (['part', 'item', 'product'], 'part_description', 0.90),
-        (['stock', 'qty', 'quantity', 'on hand'], 'current_stock_qty', 0.90),
-        (['demand', 'service', 'repair description'], 'demand_description', 0.90),
+        (['remark', 'cse remark', 'cce remark', 'wm remark', 'wm_remark', 'cce_remark'], 'remark', 0.95),
+        (['part number', 'part name', 'part desc', 'product name'], 'part_description', 0.95),
+        (['current stock', 'stock on hand', 'qty on hand'], 'current_stock_qty', 0.95),
+        (['monthly avg demand', 'avg monthly demand'], 'monthly_avg_demand', 0.90),
+        (['lead time', 'lead_time_days', 'lead time days'], 'lead_time_days', 0.90),
+        (['last month', 'last month issues'], 'last_month_issues', 0.85),
+        (['jobs completed', 'jobs_done', 'jobs done'], 'jobs_completed', 0.95),
+        (['productivity score', 'prod score'], 'rating', 0.85),
+        (['billed amount', 'billed_amt', 'amount billed'], 'billing_item_description', 0.90),
+        (['bay hours', 'hours worked'], 'bay_hours', 0.85),
+        (['demand', 'service type', 'repair description'], 'demand_description', 0.90),
         (['billing', 'billed', 'invoice'], 'billing_item_description', 0.90),
-        (['technician', 'mechanic', 'advisor'], 'technician', 0.95),
-        (['rating', 'csi', 'nps', 'score'], 'rating', 0.95),
-        (['date', 'created', 'opened'], 'date', 0.90),
-        (['closed', 'completed'], 'closed_date', 0.85),
+        (['technician', 'mechanic', 'advisor', 'advisor name'], 'technician', 0.95),
+        (['rating', 'csi', 'nps', 'score', 'customer rating'], 'rating', 0.95),
+        (['date opened', 'date_opened', 'opened date'], 'date', 0.90),
+        (['date closed', 'closed date', 'date_closed'], 'closed_date', 0.85),
+        (['status', 'job status', 'service status'], 'status', 0.85),
     ]
     
     for names, ctype, conf in name_mappings:
@@ -134,8 +143,12 @@ def normalize_columns_nlp(df):
         'customer_name': 'customer_name',
         'mobile_no': 'mobile_no',
         'date': 'date',
+        'closed_date': 'closed_date',
         'part_description': 'part_description',
         'current_stock_qty': 'current_stock_qty',
+        'monthly_avg_demand': 'monthly_avg_demand',
+        'lead_time_days': 'lead_time_days',
+        'last_month_issues': 'last_month_issues',
         'demand_description': 'demand_description',
         'billing_item_description': 'billing_item_description',
         'amount': 'amount',
@@ -143,6 +156,9 @@ def normalize_columns_nlp(df):
         'feedback_text': 'feedback_text',
         'technician': 'technician',
         'email': 'email',
+        'jobs_completed': 'jobs_completed',
+        'bay_hours': 'bay_hours',
+        'status': 'status',
     }
     
     # Track target names already used to avoid duplicates
@@ -294,12 +310,17 @@ def predict_module(df: pd.DataFrame) -> Tuple[str, float]:
             scores['complaint_detection'] += complaint_hits * 2
         
         # Productivity indicators
-        if any(k in col_lower for k in ['technician', 'bay', 'hour', 'productivity', 'advisor']):
-            scores['productivity'] += 2
+        if any(k in col_lower for k in ['technician', 'bay', 'hour', 'productivity', 'advisor', 'jobs completed', 'jobs_done']):
+            scores['productivity'] += 3
         
-        # TAT indicators
-        if any(k in col_lower for k in ['tat', 'time', 'delivery', 'closed', 'completed']):
-            scores['tat_analysis'] += 2
+        # Date opened/closed for TAT
+        if any(k in col_lower for k in ['date', 'opened', 'closed']):
+            scores['tat_analysis'] += 1
+        
+        # Check for numeric values suggesting productivity (hours, counts)
+        numeric_sample = [v for v in values if v.replace('.','').replace('-','').isdigit() and len(v) < 5]
+        if len(numeric_sample) > 3 and any('job' in col_lower for col in df.columns):
+            scores['productivity'] += 2
     
     best_module = max(scores, key=scores.get)
     confidence = min(1.0, scores[best_module] / 10) if scores[best_module] > 0 else 0.3

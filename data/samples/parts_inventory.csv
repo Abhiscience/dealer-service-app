@@ -1,0 +1,11 @@
+Part Number,Part Name,Current Stock,Monthly Avg Demand,Last Month Issues,Lead Time Days
+ENG-001,Engine Oil,50,25,0,2
+BRK-002,Brake Pads,8,12,2,5
+FLT-003,Air Filter,30,8,0,1
+TRN-004,Transmission Fluid,12,10,0,3
+WHL-005,Wheel Bearings,2,15,5,7
+BAT-006,Car Battery,15,18,3,2
+TIR-007,Tire Set,25,30,4,5
+IGN-008,Ignition Coil,3,8,2,4
+SPK-009,Spark Plugs,40,15,0,1
+PMP-010,Oil Pump,1,5,2,14
