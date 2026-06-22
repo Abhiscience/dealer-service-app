@@ -260,11 +260,23 @@ def analyze_complaints(df) -> pd.DataFrame:
     all_remarks = []
     remark_cols = [c for c in df.columns if 'remark' in c.lower() or 'comment' in c.lower() or 'note' in c.lower()]
     
+    # Track which job cards we've already seen
+    seen_jc = set()
+    
     for col in remark_cols:
         if col in result.columns:
             result[f'{col}_is_complaint'] = result[col].apply(detect_complaint)
             complaints = result[result[f'{col}_is_complaint']]
-            all_remarks.extend(complaints.to_dict('records'))
+            # Deduplicate across all remark columns by job card
+            jc_col = find_column(result, ['job card', 'id', 'serial', 'job_card'])
+            if jc_col:
+                for _, row in complaints.iterrows():
+                    jc_val = row.get(jc_col, '') or row.get('job_card_id', '')
+                    if jc_val not in seen_jc:
+                        seen_jc.add(jc_val)
+                        all_remarks.append(row.to_dict())
+            else:
+                all_remarks.extend(complaints.to_dict('records'))
     
     return pd.DataFrame(all_remarks) if all_remarks else pd.DataFrame()
 
