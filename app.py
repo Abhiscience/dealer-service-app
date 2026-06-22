@@ -242,8 +242,8 @@ def add_sentiment_analysis(df):
 COMPLAINT_KEYWORDS = [
     'rnr', 'busy', 'cut the call', 'cut call', 'not interested',
     'wrong number', 'disconnected', 'complaint', 'angry', 'frustrated',
-    'poor service', 'delay', 'late', 'cancel', 'refund', 'not happy',
-    'dissatisfied', 'horrible', 'terrible', 'worst'
+    'poor service', 'rated poor', 'delay', 'late', 'cancel', 'refund', 'not happy',
+    'dissatisfied', 'horrible', 'terrible', 'worst', 'not solved'
 ]
 
 def detect_complaint(remark_text: str) -> bool:
