@@ -34,7 +34,7 @@ def normalize_columns(df: pd.DataFrame) -> pd.DataFrame:
         col_lower = str(col).lower().strip()
         
         # Job Card / Serial No detection - only map ONE
-        if any(x in col_lower for x in ['srl no', 'serial no', 'job card', 'ro no', 'jobcard']):
+        if any(x in col_lower for x in ['srl no', 'serial no', 'job card', 'ro no', 'jobcard', 'customer id']):
             if 'job_card_id' not in used_targets:
                 col_map[col] = 'job_card_id'
                 used_targets.add('job_card_id')
