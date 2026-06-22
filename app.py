@@ -186,9 +186,22 @@ def main():
             df = pd.concat(dfs, ignore_index=True)
             st.success(f"✅ Loaded {len(df)} records from {len(dfs)} file(s)")
             
-            # Normalize & Analyze
-            df = normalize_columns(df)
-            results = {'complaints': analyze_complaints(df)}
+            # Show data preview
+            with st.expander("📋 Data Preview & Column Detection", expanded=True):
+                st.write("**First 10 rows:**")
+                st.dataframe(df.head(10), use_container_width=True)
+                
+                # Normalize & Analyze
+                original_cols = list(df.columns)
+                df = normalize_columns(df)
+                results = {'complaints': analyze_complaints(df)}
+                
+                # Show what was detected
+                st.write("**Columns Detected:**")
+                st.write(f"- `job_card_id`: {'✅ Found' if 'job_card_id' in df.columns else '❌ Missing'}")
+                st.write(f"- `customer_name`: {'✅ Found' if 'customer_name' in df.columns else '❌ Missing'}")
+                st.write(f"- `cce_remark`: {'✅ Found' if 'cce_remark' in df.columns else '❌ Missing'}")
+                st.write(f"- `wm_remark`: {'✅ Found' if 'wm_remark' in df.columns else '❌ Missing'}")
             
             # Tabs
             tab1, tab2, tab3 = st.tabs(["📊 Dashboard", "📁 Data", "💬 Chat"])
