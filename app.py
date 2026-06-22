@@ -124,7 +124,7 @@ def calculate_health_score(df: pd.DataFrame, results: Dict) -> int:
     
     if 'complaints' in results and len(results['complaints'][0]) > 0:
         count = len(results['complaints'][0])
-        score -= min(30, count * 10)
+        score -= min(50, count * 15)  # Each complaint deducts 15 points, max 50
     
     return max(0, min(100, int(score)))
 
