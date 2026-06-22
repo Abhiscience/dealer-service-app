@@ -37,6 +37,7 @@ def infer_column_type(series: pd.Series, col_name: str) -> Tuple[str, float]:
         (['mobile', 'phone', 'contact no', 'mobile no', 'contact number'], 'mobile_no', 0.90),
         (['email'], 'email', 0.95),
         (['remark', 'cse remark', 'cce remark', 'wm remark', 'wm_remark', 'cce_remark'], 'remark', 0.95),
+        (['cce', 'wm'], 'remark', 0.90),  # For columns like "CCE  REMARK" (extra spaces)
         (['part number', 'part name', 'part desc', 'product name'], 'part_description', 0.95),
         (['current stock', 'stock on hand', 'qty on hand'], 'current_stock_qty', 0.95),
         (['monthly avg demand', 'avg monthly demand'], 'monthly_avg_demand', 0.90),
@@ -269,10 +270,11 @@ def analyze_complaints(df) -> pd.DataFrame:
             complaints = result[result[f'{col}_is_complaint']]
             # Deduplicate across all remark columns by job card
             jc_col = find_column(result, ['job card', 'id', 'serial', 'job_card'])
-            if jc_col:
+            if jc_col and len(complaints) > 0:
                 for _, row in complaints.iterrows():
-                    jc_val = row.get(jc_col, '') or row.get('job_card_id', '')
-                    if jc_val not in seen_jc:
+                    jc_val = row.get(jc_col) or row.get('job_card_id', '')
+                    jc_val = str(jc_val) if jc_val else ''
+                    if jc_val and jc_val not in seen_jc:
                         seen_jc.add(jc_val)
                         all_remarks.append(row.to_dict())
             else:
