@@ -406,6 +406,76 @@ def image_to_dataframe(image_results: Dict) -> pd.DataFrame:
     
     return pd.DataFrame(rows) if rows else pd.DataFrame({'note': ['No structured data extracted from image']})
 
+def generate_dealer_health_score(df: pd.DataFrame, results: Dict) -> int:
+    """Calculate a 0-100 health score for the dealership"""
+    score = 100
+    
+    # Deduct for complaints
+    if 'complaints' in results and len(results['complaints'][0]) > 0:
+        complaint_count = len(results['complaints'][0])
+        score -= min(30, complaint_count * 5)
+    
+    # Deduct for revenue leakage
+    if 'bill_vs_demand' in results and len(results['bill_vs_demand'][0]) > 0:
+        leakage = results['bill_vs_demand'][1].get('total_recoverable_revenue', 0)
+        score -= min(25, int(leakage / 100))
+    
+    # Deduct for parts issues
+    if 'parts_stock' in results and len(results['parts_stock'][0]) > 0:
+        parts_issues = results['parts_stock'][1].get('issues_found', 0)
+        score -= min(20, parts_issues * 2)
+    
+    # Deduct for productivity issues
+    if 'productivity' in results and len(results['productivity'][0]) > 0:
+        score -= min(15, len(results['productivity'][0]) * 3)
+    
+    return max(0, min(100, score))
+
+def generate_action_plan_text(df: pd.DataFrame, results: Dict) -> str:
+    """Generate business-English action plan for dealers"""
+    actions = []
+    
+    if 'complaints' in results and len(results['complaints'][0]) > 0:
+        count = len(results['complaints'][0])
+        actions.append(f"""
+### 🔴 CUSTOMER COMPLAINTS - CALL TODAY
+- **{count} customers** didn't answer your calls (RNR) or hung up (BUSY/CUT THE CALL)
+- **Action:** Have your service advisor call these customers within 24 hours
+- **Who:** Service Manager
+- **Why:** Unresolved complaints lead to poor CSI ratings
+""")
+    
+    if 'bill_vs_demand' in results and results['bill_vs_demand'][0] is not None and not results['bill_vs_demand'][0].empty:
+        leakage = results['bill_vs_demand'][1].get('total_recoverable_revenue', 0)
+        if leakage > 0:
+            actions.append(f"""
+### 💰 REVENUE LEAKAGE - REVIEW THIS WEEK
+- **${leakage:,.0f}** in unbilled work found
+- **Action:** Review billing process for these jobs - demand was not fully billed
+- **Who:** Billing Clerk + Service Advisor
+- **Why:** Lost revenue affects your bottom line
+""")
+    
+    if 'parts_stock' in results and results['parts_stock'][0] is not None and not results['parts_stock'][0].empty:
+        issues = results['parts_stock'][1].get('issues_found', 0)
+        if issues > 0:
+            actions.append(f"""
+### 📦 PARTS INVENTORY - CHECK STOCK
+- **{issues} parts** need attention (out of stock or slow-moving)
+- **Action:** Review stock levels and reorder critical parts
+- **Who:** Parts Manager
+- **Why:** Stockouts delay service and lose customers
+""")
+    
+    if not actions:
+        actions.append("""
+### ✅ ALL CLEAR
+- No major issues detected in your current data
+- Keep up the good work!
+""")
+    
+    return "\n".join(actions)
+
 # ============ FILE READER ===========
 
 def read_any_file(file) -> pd.DataFrame:
@@ -981,9 +1051,26 @@ def main():
                                     "text/csv"
                                 )
                         elif plan and not plan.get('error'):
-                            st.success(f"No issues found in {mod.replace('_', ' ').title()}")
+                            st.success(f"✅ No issues found in {mod.replace('_', ' ').title()}")
                         elif plan and plan.get('error'):
                             st.warning(f"{mod.replace('_', ' ').title()}: {plan.get('info', plan.get('error'))}")
+                    
+                    # Health Score Dashboard
+                    st.markdown("---")
+                    st.subheader("💯 Dealership Health Score")
+                    
+                    health = generate_dealer_health_score(df, results)
+                    if health >= 80:
+                        st.success(f"## Score: {health}/100 - Excellent!")
+                    elif health >= 60:
+                        st.warning(f"## Score: {health}/100 - Good, some improvements needed")
+                    else:
+                        st.error(f"## Score: {health}/100 - Attention Required")
+                    
+                    st.markdown("---")
+                    st.subheader("🎯 Your Top 3 Action Items")
+                    action_text = generate_action_plan_text(df, results)
+                    st.markdown(action_text)
                     
                     if not results:
                         st.info("No analysis modules matched your data format")
