@@ -35,9 +35,9 @@ def infer_column_type(series: pd.Series, col_name: str) -> Tuple[str, float]:
         (['customer', 'client'], 'customer_name', 0.95),
         (['mobile', 'phone', 'contact'], 'mobile_no', 0.90),
         (['email'], 'email', 0.95),
-        (['remark', 'comment', 'note', 'cse', 'wm remark', 'cce remark'], 'remark', 0.95),
+        (['remark', 'comment', 'note', 'cse', 'wm remark', 'cce remark', 'wm_remark', 'cce_remark'], 'remark', 0.95),
         (['part', 'item', 'product'], 'part_description', 0.90),
-        (['stock', 'qty', 'quantity'], 'current_stock_qty', 0.90),
+        (['stock', 'qty', 'quantity', 'on hand'], 'current_stock_qty', 0.90),
         (['demand', 'service', 'repair description'], 'demand_description', 0.90),
         (['billing', 'billed', 'invoice'], 'billing_item_description', 0.90),
         (['technician', 'mechanic', 'advisor'], 'technician', 0.95),
@@ -104,26 +104,32 @@ def find_column(df, possible_names):
 def normalize_columns_nlp(df):
     """NLP-powered column normalization - smarter detection"""
     result = df.copy()
+    
+    # Drop Unnamed columns (from Excel exports)
+    unnamed_cols = [c for c in df.columns if str(c).startswith('Unnamed') or str(c).strip() == '']
+    if unnamed_cols:
+        result = result.drop(columns=unnamed_cols)
+    
     col_mapping = {}
     type_confidence = {}
     
-    for col in df.columns:
-        inferred_type, confidence = infer_column_type(df[col], col)
+    for col in result.columns:
+        inferred_type, confidence = infer_column_type(result[col], col)
         type_confidence[col] = (inferred_type, confidence)
     
     # Handle specific column types first (priority order)
-    # 1. ID columns - pick the best one
-    id_cols = [c for c in df.columns if infer_column_type(df[c], c)[0] == 'job_card_id']
+    # 1. ID columns - only map the best one
+    id_cols = [c for c in result.columns if infer_column_type(result[c], c)[0] == 'job_card_id']
     if id_cols:
         col_mapping[id_cols[0]] = 'job_card_id'
     
     # 2. Remark columns - CCE REMARK, WM REMARK
-    remark_cols = [c for c in df.columns 
-                   if infer_column_type(df[c], c)[0] == 'remark' and c not in col_mapping]
+    remark_cols = [c for c in result.columns 
+                   if infer_column_type(result[c], c)[0] == 'remark' and c not in col_mapping]
     for i, col in enumerate(remark_cols):
         col_mapping[col] = 'cce_remark' if i == 0 else 'wm_remark' if i == 1 else f'remark_{i+1}'
     
-    # 3. Other types
+    # 3. Other types - track what we've mapped to avoid duplicates
     type_to_standard = {
         'customer_name': 'customer_name',
         'mobile_no': 'mobile_no',
@@ -139,13 +145,43 @@ def normalize_columns_nlp(df):
         'email': 'email',
     }
     
-    for col in df.columns:
+    # Track target names already used to avoid duplicates
+    used_targets = set()
+    
+    for col in result.columns:
         if col not in col_mapping:
             inf_type, conf = type_confidence[col]
             if inf_type in type_to_standard and conf > 0.7:
-                col_mapping[col] = type_to_standard[inf_type]
+                target = type_to_standard[inf_type]
+                # If target already used, create unique name
+                if target in used_targets:
+                    counter = 2
+                    while f"{target}_{counter}" in used_targets:
+                        counter += 1
+                    target = f"{target}_{counter}"
+                col_mapping[col] = target
+                used_targets.add(target)
     
-    result = result.rename(columns=col_mapping)
+    # Safe rename - pandas will handle if there are actual file-level duplicates
+    try:
+        result = result.rename(columns=col_mapping)
+    except Exception as e:
+        # If rename fails due to duplicates, handle it
+        # Force unique target names
+        final_mapping = {}
+        for orig, target in col_mapping.items():
+            if target in final_mapping.values():
+                # Find a unique name
+                counter = 2
+                unique_target = f"{target}_{counter}"
+                while unique_target in final_mapping.values():
+                    counter += 1
+                    unique_target = f"{target}_{counter}"
+                final_mapping[orig] = unique_target
+            else:
+                final_mapping[orig] = target
+        result = result.rename(columns=final_mapping)
+    
     return result, col_mapping, type_confidence
 
 # ============ SENTIMENT ANALYSIS FOR TEXT FEEDBACK ===========
