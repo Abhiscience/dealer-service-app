@@ -44,9 +44,9 @@ Plus a pattern-level action plan and strategic next steps.
 
 1. **Normalize repair descriptions**: Convert text to lowercase, remove special characters, standardize spacing so "Oil Change", "oil-change", and "OIL CHANGE" all match as the same thing.
 
-2. **Match demand to billing**: Create a set of all billed repair keys, then flag any demanded items not in that set.
+2. **Match demand to billing**: If the billed amount is on the same row, use it. Otherwise find the bill with the same job card and repair. Repeated lines are paired one to one.
 
-3. **Calculate leakage**: For unmatched demands, calculate `demand_amount - 0` (since nothing was billed, the full demand amount is leakage).
+3. **Calculate leakage**: Calculate `demand_amount - billed_amount`. If there is no matching bill, the full demand amount is leakage. The leakage rate is total leakage divided by total demanded value.
 
 4. **Classify severity** using config/rules.yaml thresholds:
    - Minor: <$200

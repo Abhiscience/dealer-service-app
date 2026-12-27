@@ -44,6 +44,35 @@ def calculate_leakage(demand_amount: float, billed_amount: float) -> float:
     return max(0, demand_amount - billed_amount)
 
 
+def match_billed_amounts(demand_df: pd.DataFrame, billing_df: pd.DataFrame) -> pd.Series:
+    """
+    Find the billed amount for each demanded repair in a separate billing file.
+    Matches on job card and repair when both files have job cards, otherwise on
+    repair alone. Repeated lines are paired one to one, so a single bill never
+    covers two demands.
+    """
+    keys = ['normalized_repair_key']
+    if 'job_card_id' in demand_df.columns and 'job_card_id' in billing_df.columns:
+        keys = ['job_card_id'] + keys
+
+    demand = demand_df[keys].copy()
+    demand['line'] = demand.groupby(keys).cumcount()
+    billing = billing_df[keys].copy()
+    billing['line'] = billing.groupby(keys).cumcount()
+    billing['billed_amount'] = billing_df['billed_amount']
+
+    matched = demand.merge(billing, on=keys + ['line'], how='left')
+    return pd.Series(matched['billed_amount'].fillna(0).to_numpy(), index=demand_df.index)
+
+
+def calculate_leakage_rate(flagged_df: pd.DataFrame, demand_df: pd.DataFrame) -> float:
+    """Share of total demanded value that was not billed, from 0 to 1."""
+    total_demand = demand_df['demand_amount'].fillna(0).sum()
+    if flagged_df.empty or total_demand <= 0:
+        return 0.0
+    return float(flagged_df['leakage_amount'].sum() / total_demand)
+
+
 def classify_leakage_severity(leakage_amount: float, rules: Dict) -> str:
     """
     Classify leakage into severity bands based on configured thresholds.
@@ -140,13 +169,20 @@ def analyze_bill_vs_demand(
     if demand_col is None or billing_col is None:
         raise ValueError("Missing required columns: demand_description and billing_item_description")
     
+    # Work on copies so the caller's data is never changed
+    demand_df = demand_df.copy()
+    billing_df = billing_df.copy()
+
     # Create normalized keys for matching
     demand_df['normalized_repair_key'] = demand_df[demand_col].apply(normalize_repair_key)
     billing_df['normalized_repair_key'] = billing_df[billing_col].apply(normalize_repair_key)
     
-    # Find demanded items that were not billed
-    billed_keys = set(billing_df['normalized_repair_key'].dropna())
-    demand_df['was_billed'] = demand_df['normalized_repair_key'].isin(billed_keys)
+    # A combined file has the billed amount on the same row. Otherwise look it up.
+    if 'billed_amount' not in demand_df.columns:
+        if 'billed_amount' not in billing_df.columns:
+            raise ValueError("Missing required column: billed_amount")
+        demand_df['billed_amount'] = match_billed_amounts(demand_df, billing_df)
+    demand_df['was_billed'] = demand_df['billed_amount'].fillna(0) > 0
     
     # Calculate leakage for unbilled items
     demand_df['leakage_amount'] = demand_df.apply(

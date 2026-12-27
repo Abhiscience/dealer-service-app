@@ -98,7 +98,7 @@ def generate_module_action_plan(module_name: str, flagged_df: pd.DataFrame, rule
     """Generate pattern-level action plan for a module."""
     import yaml
     if rules is None:
-        rules_path = Path(__file__).parent / "config" / "rules.yaml"
+        rules_path = Path(__file__).parent.parent / "config" / "rules.yaml"
         with open(rules_path, 'r') as f:
             rules = yaml.safe_load(f)
     

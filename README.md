@@ -34,7 +34,8 @@ dealer-aftersales-intelligence/
 ├── docs/
 │   └── understanding/          # Plain-English explanations for every file
 └── tests/
-    └── test_modules.py         # Verification tests
+    ├── test_modules.py         # Checks each module's results
+    └── test_app.py             # Checks that every results screen loads
 ```
 
 ## Quick Start
@@ -42,13 +43,13 @@ dealer-aftersales-intelligence/
 ```bash
 # Install dependencies
 uv venv
-uv pip install pandas pyyaml streamlit
+uv pip install pandas pyyaml streamlit openpyxl pytest
 
 # Run the app
-streamlit run app.py
+uv run streamlit run app.py
 
 # Run tests
-PYTHONPATH=./src python3 tests/test_modules.py
+uv run pytest tests
 ```
 
 ## Business Rules (config/rules.yaml)

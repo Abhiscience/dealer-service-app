@@ -13,7 +13,7 @@ from typing import Dict
 sys.path.insert(0, str(Path(__file__).parent / "src"))
 
 from orchestrator import run_all_modules, detect_module, generate_module_action_plan, generate_module_strategic_next_steps
-from modules.module_1_bill_vs_demand import analyze_bill_vs_demand
+from modules.module_1_bill_vs_demand import analyze_bill_vs_demand, calculate_leakage_rate
 from modules.module_2_parts_stock_health import analyze_parts_stock
 from modules.module_3_accidental_productivity import analyze_accidental_productivity
 from modules.module_4_tat_service_mix import analyze_tat_and_service_mix
@@ -28,7 +28,7 @@ st.set_page_config(
 )
 
 
-def show_module_kpi_cards(module_name: str, flagged_df: pd.DataFrame) -> None:
+def show_module_kpi_cards(module_name: str, flagged_df: pd.DataFrame, source_df: pd.DataFrame) -> None:
     """Display KPI cards for a module."""
     st.subheader("📊 Key Metrics")
     
@@ -42,7 +42,8 @@ def show_module_kpi_cards(module_name: str, flagged_df: pd.DataFrame) -> None:
         with col1:
             st.metric("Total Leakage Value", f"${flagged_df['leakage_amount'].sum():,.0f}")
         with col2:
-            st.metric("Leakage Rate", f"{len(flagged_df) / 100 * 10:.1f}%")
+            st.metric("Leakage Rate", f"{calculate_leakage_rate(flagged_df, source_df):.1%}",
+                      help="Unbilled value as a share of total demanded value")
         with col3:
             major_count = len(flagged_df[flagged_df['leakage_severity'] == 'major'])
             st.metric("Major Leakage Jobs", major_count)
@@ -356,7 +357,7 @@ def main():
         strategic = generate_module_strategic_next_steps(selected_module, flagged_df, pattern_plan)
         
         # Panel A: KPI Cards
-        show_module_kpi_cards(selected_module, flagged_df)
+        show_module_kpi_cards(selected_module, flagged_df, st.session_state['current_df'])
         
         # Panel B: Action Required Now
         show_action_required(flagged_df, selected_module)
