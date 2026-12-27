@@ -1,6 +1,8 @@
 # Dealer Aftersales Intelligence Copilot
 
-AI-assisted analytics platform for automotive dealer aftersales operations.
+Rules-based analytics for automotive dealer aftersales, built with AI assistance by [Abhinav Sharma](https://github.com/Abhiscience), who spent 13+ years in dealer service operations at Maruti Suzuki and Hyundai.
+
+The sample data is illustrative. The design documents are in [dealer-aftersales-intelligence-copilot](https://github.com/Abhiscience/dealer-aftersales-intelligence-copilot).
 
 ## What It Does
 
