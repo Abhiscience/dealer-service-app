@@ -4,6 +4,10 @@ Rules-based analytics for automotive dealer aftersales, built with AI assistance
 
 The sample data is illustrative. The design documents are in [dealer-aftersales-intelligence-copilot](https://github.com/Abhiscience/dealer-aftersales-intelligence-copilot).
 
+![Results screen on the sample file: leakage value, leakage rate and urgent actions](docs/images/results.png)
+
+*Results for the included sample file.*
+
 ## What It Does
 
 This platform helps dealer managers answer five critical business questions:
